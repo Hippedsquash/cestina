@@ -683,23 +683,29 @@ function quietButton(...given) {
 /* Only a Czech voice of the device itself: nothing is sent anywhere. */
 const czechVoice = () => window.speechSynthesis?.getVoices().find(({ lang, localService }) => lang.startsWith("cs") && localService);
 const soundOn = () => memory.sound !== false;
-let given = []; // what was last given to the voice; kept, or the browser may drop it half-way
+let utterance; // the last one given to the voice; kept, or the browser may drop it half-way
+let woken = 0; // when the silent word was last said
 let waiting = null; // an answer checked before the browser had its voices
 const hush = () => {
   waiting = null;
   if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) speechSynthesis.cancel(); // Safari may drop what is said right after a needless cancel
 };
-/* On a phone a silent word goes first, each time: the sound goes to sleep while an answer is typed, and what is said while
-   it wakes up is lost. */
+const say = (text, volume) => {
+  utterance = Object.assign(new SpeechSynthesisUtterance(text), { voice: czechVoice(), lang: "cs-CZ", volume });
+  speechSynthesis.speak(utterance);
+};
 function speak(text) {
-  hush();
-  if (!czechVoice()) {
-    waiting = text;
-    return;
-  }
-  const say = (words, volume) => Object.assign(new SpeechSynthesisUtterance(words), { voice: czechVoice(), lang: "cs-CZ", volume });
-  given = [...(pc.matches ? [] : [say("a", 0)]), say(text, 1)];
-  for (const utterance of given) speechSynthesis.speak(utterance);
+  if (utterance?.volume !== 0) hush(); // the silent word is soon over; right after a cancel the answer could be dropped
+  if (czechVoice()) say(text, 1);
+  else waiting = text;
+}
+
+/* On a phone the sound goes to sleep, and a first word said while it wakes up is lost. So a silent word is said while the
+   answer is typed, again after a few seconds: before the answer itself it would be a pause. */
+function wakeSound() {
+  if (pc.matches || !soundOn() || !czechVoice() || Date.now() - woken < 5000) return;
+  woken = Date.now();
+  say("a", 0);
 }
 
 /* The sound buttons are hidden without a Czech voice. The browser may have its list only a moment after the page. */
@@ -1056,6 +1062,7 @@ function showCard(run) {
       else if (here()) {
         run.typed[index] = input.value;
         saveRun(run);
+        wakeSound();
       }
     });
     input.addEventListener("keydown", (event) => {
