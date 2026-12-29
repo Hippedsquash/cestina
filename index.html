@@ -683,27 +683,24 @@ function quietButton(...given) {
 /* Only a Czech voice of the device itself: nothing is sent anywhere. */
 const czechVoice = () => window.speechSynthesis?.getVoices().find(({ lang, localService }) => lang.startsWith("cs") && localService);
 const soundOn = () => memory.sound !== false;
-let utterance; // the last one given; kept, or the browser may drop it half-way
+let given = []; // what was last given to the voice; kept, or the browser may drop it half-way
 let waiting = null; // an answer checked before the browser had its voices
-const say = (text, volume = 1) => {
-  utterance = Object.assign(new SpeechSynthesisUtterance(text), { voice: czechVoice(), lang: "cs-CZ", volume });
-  speechSynthesis.speak(utterance);
-};
 const hush = () => {
   waiting = null;
   if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) speechSynthesis.cancel(); // Safari may drop what is said right after a needless cancel
 };
+/* On a phone a silent word goes first, each time: the sound goes to sleep while an answer is typed, and what is said while
+   it wakes up is lost. */
 function speak(text) {
-  if (utterance?.volume !== 0) hush(); // the silent one is waited for: after a cancel the answer could be dropped
-  if (czechVoice()) say(text);
-  else waiting = text;
+  hush();
+  if (!czechVoice()) {
+    waiting = text;
+    return;
+  }
+  const say = (words, volume) => Object.assign(new SpeechSynthesisUtterance(words), { voice: czechVoice(), lang: "cs-CZ", volume });
+  given = [...(pc.matches ? [] : [say("a", 0)]), say(text, 1)];
+  for (const utterance of given) speechSynthesis.speak(utterance);
 }
-
-/* A round begins with a silent word: the first thing said after a while may be lost while the voice and the
-   loudspeaker start up. */
-const wakeVoice = () => {
-  if (czechVoice() && soundOn()) say("a", 0);
-};
 
 /* The sound buttons are hidden without a Czech voice. The browser may have its list only a moment after the page. */
 const needsVoice = (node) => {
@@ -847,10 +844,8 @@ function showHome(note = "") {
   const resume = run && button("module resume", "", () => {
     recall(); // another tab may have gone on with it since
     const now = savedRun();
-    if (now) {
-      showCard(now);
-      wakeVoice();
-    } else showHome();
+    if (now) showCard(now);
+    else showHome();
   });
   resume?.append(el("b", "", `Continue: ${run.module.drill ? "Drill, " : ""}${run.module.name}`), el("span", "quiet", `${Math.min(run.at + 1, run.planned)} of ${run.planned}`));
   show(el("h1", "", "Čeština"), goalLine(), ...(note ? [el("p", "", note)] : []), ...(resume ? [resume] : []), ...tiles("Practice", list(false)), ...tiles("Drills", list(true)),
@@ -937,7 +932,6 @@ function startRun(module, options) {
   const queue = shuffled(pools.flatMap((cards, i) => choose(cards, counts[i])));
   showCard({ module, queue, planned: queue.length, at: 0, results: {}, fixed: [], mistakes: [], typed: [], peeked: false,
     cases: (options.parts?.declension ?? options).ticked.case });
-  wakeVoice();
 }
 
 function saveRun(run) {
